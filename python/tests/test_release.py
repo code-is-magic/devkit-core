@@ -530,3 +530,31 @@ def test_a_removed_shipped_file_needs_a_major(
     else:
         assert code == 1
         assert f"src/pkg/a.py shipped in {previous} and is gone: consumers break" in err
+
+
+@pytest.mark.parametrize(
+    ("was", "now", "ok"),
+    [
+        ("a.py", "a.py.jinja", True),
+        ("a.py.jinja", "a.py", True),
+        ("a.py", "b.py.jinja", False),
+        ("a.py.jinja", "a.jinja", False),
+    ],
+)
+def test_a_file_that_gains_or_loses_jinja_is_not_removed(
+    work: Path, capsys: pytest.CaptureFixture[str], was: str, now: str, *, ok: bool
+) -> None:
+    """copier renders both names to the same path, so nothing goes from a consumer."""
+    source = work / "src/pkg"
+    if was != "a.py":
+        (source / "a.py").rename(source / was)
+        publish(work, "the name it was released under")
+    git(work, "tag", "v1.0.1")
+    git(work, "push", "--quiet", "origin", "v1.0.1")
+    (source / was).rename(source / now)
+    write(work / "pyproject.toml", pyproject("1.1.0"))
+    publish(work, "renamed")
+    code = main(["release", "tag", "v1.1.0", "--root", str(work), "--dry-run"])
+    err = capsys.readouterr().err
+    assert (code == 0) is ok, err
+    assert (f"src/pkg/{was} shipped in v1.0.1 and is gone" in err) is not ok

@@ -164,8 +164,16 @@ def shipped_changes(root: Path, previous: str) -> list[str]:
     return shipped
 
 
+def other_template_name(path: str) -> str:
+    """The other name copier renders to the same path: ``a`` for ``a.jinja``, and back."""
+    return path.removesuffix(".jinja") if path.endswith(".jinja") else f"{path}.jinja"
+
+
 def check_major(root: Path, version: str, previous: str) -> None:
     """A shipped path deleted since ``previous`` needs a major bump (a minor one before 1.0).
+
+    A file that gained or lost the ``.jinja`` suffix isn't deleted: copier renders ``a`` and
+    ``a.jinja`` to the same path.
 
     Raises:
         DkError: one was deleted and ``version`` is not such a bump.
@@ -177,7 +185,9 @@ def check_major(root: Path, version: str, previous: str) -> None:
     gone = [
         path
         for path in filter(None, out.split("\0"))
-        if matches(path, rules["shipped"]) and not matches(path, rules["template_owned"])
+        if matches(path, rules["shipped"])
+        and not matches(path, rules["template_owned"])
+        and not (root / other_template_name(path)).is_file()
     ]
     if not gone:
         return
