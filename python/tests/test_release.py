@@ -533,19 +533,30 @@ def test_a_removed_shipped_file_needs_a_major(
 
 
 @pytest.mark.parametrize(
-    ("was", "now", "ok"),
+    ("was", "now", "template", "ok"),
     [
-        ("a.py", "a.py.jinja", True),
-        ("a.py.jinja", "a.py", True),
-        ("a.py", "b.py.jinja", False),
-        ("a.py.jinja", "a.jinja", False),
+        ("a.py", "a.py.jinja", True, True),
+        ("a.py.jinja", "a.py", True, True),
+        ("a.py", "b.py.jinja", True, False),
+        ("a.py", "A.py.jinja", True, False),  # git's names, whatever the file system takes as one
+        ("a.py.jinja", "a.jinja", True, False),
+        ("a.py", "a.py.jinja", False, False),  # a library: nobody can import a.py any more
     ],
 )
 def test_a_file_that_gains_or_loses_jinja_is_not_removed(
-    work: Path, capsys: pytest.CaptureFixture[str], was: str, now: str, *, ok: bool
+    work: Path,
+    capsys: pytest.CaptureFixture[str],
+    was: str,
+    now: str,
+    *,
+    template: bool,
+    ok: bool,
 ) -> None:
-    """copier renders both names to the same path, so nothing goes from a consumer."""
+    """copier renders both names to the same path, so nothing goes from a template's consumer."""
     source = work / "src/pkg"
+    if template:
+        write(work / "copier.yml", "_subdirectory: src\n")
+        publish(work, "a copier template")
     if was != "a.py":
         (source / "a.py").rename(source / was)
         publish(work, "the name it was released under")
