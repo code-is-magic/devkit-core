@@ -4,6 +4,12 @@ Releasing is merging a PR that bumps `[project].version` and adds its section he
 merge commit `v<version>` (git tags only; no PyPI).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org).
 
+## [0.10.1] - 2026-12-26
+
+### Fixed
+
+- `dk release tag` no longer asks for a major version when a file of a copier template only gained or lost its `.jinja` suffix: copier renders both names to the same path, so no repo loses a file. (#49)
+
 ## [0.10.0] - 2026-12-24
 
 ### Added
