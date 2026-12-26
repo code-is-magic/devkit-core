@@ -172,8 +172,8 @@ def other_template_name(path: str) -> str:
 def check_major(root: Path, version: str, previous: str) -> None:
     """A shipped path deleted since ``previous`` needs a major bump (a minor one before 1.0).
 
-    A file that gained or lost the ``.jinja`` suffix isn't deleted: copier renders ``a`` and
-    ``a.jinja`` to the same path.
+    In a copier template (``copier.yml`` at the root) a file that gained or lost the ``.jinja``
+    suffix isn't deleted: copier renders ``a`` and ``a.jinja`` to the same path.
 
     Raises:
         DkError: one was deleted and ``version`` is not such a bump.
@@ -182,12 +182,14 @@ def check_major(root: Path, version: str, previous: str) -> None:
     out = git(
         root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", f"{previous}..HEAD"
     )
+    template = (root / "copier.yml").is_file()
+    kept = set(git(root, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"))
     gone = [
         path
         for path in filter(None, out.split("\0"))
         if matches(path, rules["shipped"])
         and not matches(path, rules["template_owned"])
-        and not (root / other_template_name(path)).is_file()
+        and not (template and other_template_name(path) in kept)
     ]
     if not gone:
         return
