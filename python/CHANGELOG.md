@@ -4,6 +4,12 @@ Releasing is merging a PR that bumps `[project].version` and adds its section he
 merge commit `v<version>` (git tags only; no PyPI).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org).
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- Support enabling immutable releases in GitHub repository settings with dk repo check and apply. (#57)
+
 ## [0.10.1] - 2026-12-26
 
 ### Fixed
