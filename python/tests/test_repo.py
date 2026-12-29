@@ -106,6 +106,64 @@ def test_a_matching_repository_has_no_differences(declared: Path) -> None:
     assert Repo(declared, FakeGitHub(declared, matching_api(declared))).differences("o/r") == []
 
 
+IMMUTABLE = "repos/o/r/immutable-releases"
+
+
+@pytest.fixture
+def immutable(declared: Path, put: Writer) -> FakeGitHub:
+    put(".github/repo-settings.json", json.dumps({**SETTINGS, "immutable_releases": True}))
+    return FakeGitHub(declared, matching_api(declared))
+
+
+def test_immutable_release_drift_and_readback(
+    immutable: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    immutable.table["GET", IMMUTABLE] = {"enabled": False}
+    assert repo.main(immutable.root, "check", immutable) == 1
+    assert "immutable releases: want on, live off" in capsys.readouterr().out
+    assert not immutable.writes
+    # The fake records writes without applying them. A stale read-back must still fail.
+    assert repo.main(immutable.root, "apply", immutable) == 1
+    assert ("PUT", IMMUTABLE) in immutable.writes
+    immutable.table["GET", IMMUTABLE] = {"enabled": True, "enforced_by_owner": True}
+    assert repo.main(immutable.root, "apply", immutable) == 0
+    assert [method for method, path in immutable.writes if path == IMMUTABLE] == ["PUT"]
+
+
+def test_immutable_releases_opt_out_never_disables(declared: Path, put: Writer) -> None:
+    put(".github/repo-settings.json", json.dumps({**SETTINGS, "immutable_releases": False}))
+    github = FakeGitHub(declared, matching_api(declared))  # No access to that endpoint.
+    assert repo.main(declared, "apply", github) == 0
+    assert all(path != IMMUTABLE for _, path in github.writes)
+
+
+def test_immutable_releases_need_an_explicit_boolean(declared: Path, put: Writer) -> None:
+    put(".github/repo-settings.json", json.dumps({**SETTINGS, "immutable_releases": "false"}))
+    github = FakeGitHub(declared, matching_api(declared))
+    with pytest.raises(RepoError, match="immutable_releases must be true or false"):
+        repo.main(declared, "apply", github)
+    assert not github.writes
+
+
+def test_immutable_releases_fail_closed_on_unreadable_setting(immutable: FakeGitHub) -> None:
+    # The limited check can read the rulesets without repository administration access.
+    assert repo.main(immutable.root, "check", immutable, parts=["rulesets"]) == 0
+    for action in ("check", "apply"):
+        with pytest.raises(
+            RepoError, match=r"cannot read .*immutable-releases .*Administration read"
+        ):
+            repo.main(immutable.root, action, immutable)
+    assert not immutable.writes
+
+
+@pytest.mark.parametrize("reply", [{}, {"enabled": "false"}, {"enabled": 0}])
+def test_immutable_releases_reject_ambiguous_state(immutable: FakeGitHub, reply: object) -> None:
+    immutable.table["GET", IMMUTABLE] = reply
+    with pytest.raises(RepoError, match="expected a boolean enabled field"):
+        repo.main(immutable.root, "apply", immutable)
+    assert not immutable.writes
+
+
 def test_every_kind_of_drift_is_reported(declared: Path) -> None:
     table = matching_api(declared)
     ids = table["GET", "repos/o/r/rulesets"]
