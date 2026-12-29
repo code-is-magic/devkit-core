@@ -7,7 +7,7 @@
 Declared in `.github/rulesets/*.json` (one ruleset per file, matched to GitHub's by name; GitHub
 layers every ruleset that targets a ref, so a stack adds its own file) and
 `.github/repo-settings.json` (merge settings, deployment environments with their branch policy,
-GitHub Pages, issue labels). Only what the files set is compared; other live settings are left
+GitHub Pages, issue labels, immutable releases). Only declared fields are compared. Others are left
 alone (a label nobody declares is never deleted), except
 rulesets: once `.github/rulesets/` exists it declares every ruleset of the repository, so a live
 one no file declares (a removed stack's `ci-<stack>`, whose required check would never run again)
@@ -70,6 +70,7 @@ class Label(TypedDict):
 
 class Declared(TypedDict):
     settings: Object
+    immutable_releases: NotRequired[bool]
     environments: NotRequired[dict[str, Environment]]
     pages: NotRequired[Pages | None]
     labels: NotRequired[list[Label]]
@@ -303,6 +304,9 @@ class Repo:
 
     def declared(self) -> Declared:
         loaded: Declared = json.loads((self.root / ".github" / "repo-settings.json").read_text())
+        if not isinstance(loaded.get("immutable_releases", False), bool):
+            msg = ".github/repo-settings.json: immutable_releases must be true or false"
+            raise RepoError(msg)
         return loaded
 
     def exists(self, path: str) -> bool:
@@ -360,6 +364,26 @@ class Repo:
             if live.get(key) != value
         ]
 
+    def _immutable_releases_off(self, name: str, want: Declared) -> bool:
+        """Only an explicit opt-in and a confirmed disabled setting call for a change.
+
+        Raises:
+            RepoError: the setting could not be read or GitHub omitted its boolean state.
+        """
+        if not want.get("immutable_releases"):
+            return False
+        path = f"repos/{name}/immutable-releases"
+        try:
+            response = self.gh("GET", path)
+        except RepoError as error:
+            msg = f"cannot read {path} (requires Administration read permission): {error}"
+            raise RepoError(msg) from error
+        enabled = as_object(response).get("enabled")
+        if not isinstance(enabled, bool):
+            msg = f"GET {path}: expected a boolean enabled field"
+            raise RepoError(msg)
+        return not enabled
+
     def environment_differences(self, name: str, want: dict[str, Environment]) -> list[str]:
         found: list[str] = []
         for env, spec in want.items():
@@ -406,13 +430,16 @@ class Repo:
     def differences(self, name: str) -> list[str]:
         """Every way the live repository differs from the files."""
         want = self.declared()
-        return [
+        found = [
             *self.ruleset_differences(name),
             *self.settings_differences(name, want["settings"]),
             *self.environment_differences(name, want.get("environments", {})),
             *self.pages_differences(name, want.get("pages")),
             *self.label_differences(name, want.get("labels", [])),
         ]
+        if self._immutable_releases_off(name, want):
+            found.append("immutable releases: want on, live off")
+        return found
 
     def check_runs(self, name: str, sha: str) -> list[Object]:
         """Every check run on commit ``sha``, page by page."""
@@ -493,15 +520,18 @@ class Repo:
                 self.gh("PATCH", path, wanted)
 
     def apply(self, name: str) -> None:
+        want = self.declared()
+        rulesets = self.rulesets()
         live = self.live_rulesets(name)
-        for title, want in self.rulesets().items():
+        if self._immutable_releases_off(name, want):
+            self.gh("PUT", f"repos/{name}/immutable-releases")
+        for title, ruleset in rulesets.items():
             if title in live:
-                self.gh("PUT", f"repos/{name}/rulesets/{live[title]}", want)
+                self.gh("PUT", f"repos/{name}/rulesets/{live[title]}", ruleset)
             else:
-                self.gh("POST", f"repos/{name}/rulesets", want)
+                self.gh("POST", f"repos/{name}/rulesets", ruleset)
         for title in self.undeclared(live):
             self.gh("DELETE", f"repos/{name}/rulesets/{live[title]}")
-        want = self.declared()
         self.gh("PATCH", f"repos/{name}", want["settings"])
         self.apply_environments(name, want.get("environments", {}))
         self.apply_pages(name, want.get("pages"))

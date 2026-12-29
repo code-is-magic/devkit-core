@@ -239,6 +239,12 @@ make test-on PYTHON=3.13 # tests on another interpreter of the support window
 `main` is protected: changes land by squash-merged PR once CI is green. Repository settings are
 code in `.github/`: `make repo-check`, `make repo-apply`.
 
+Set `"immutable_releases": true` at the top level of `.github/repo-settings.json` to protect
+future releases. A full check needs repository Administration read permission. Apply needs
+Administration write permission to turn it on, then reads the setting back. A denied or ambiguous
+read stops the operation. Omitting the key or setting it to `false` leaves the live setting alone.
+The read-only `--rulesets-only` and `--contexts` checks do not query it.
+
 ## Release
 
 Each PR that changes `python/src/**` or `python/pyproject.toml`'s `[project]` adds a fragment to
