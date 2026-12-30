@@ -27,7 +27,7 @@ PURPOSE.md, then a module's MODULE.md (AGENTS.md says more). The index below is 
 - [`logs/`](logs/PURPOSE.md): Agent session output, run logs and scratch files for this checkout.
 - [`make/`](make/PURPOSE.md): The make bridge every repo includes, so `make <target>` works the same on the host and in the devcontainer.
 - [`python/`](python/PURPOSE.md): The python stack - the package, its tests, its tool config and its make targets.
-- [`tools/`](tools/PURPOSE.md): The host bootstrap (dev.py), the one piece of behaviour copied into every repo.
+- [`tools/`](tools/PURPOSE.md): The host bootstrap (dev.py) and the editor's environments (editor.py), copied into every repo.
 
 <!-- dk:index:end -->
 
