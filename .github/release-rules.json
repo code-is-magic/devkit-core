@@ -38,7 +38,9 @@
   ],
   "shipped": [
     "python/src/**",
-    "python/pyproject.toml"
+    "python/pyproject.toml",
+    "ansible-tools/src/**",
+    "ansible-tools/pyproject.toml"
   ],
   "pin_files": [],
   "pin_line": "^$"

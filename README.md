@@ -1,8 +1,11 @@
 # devkit-core
 
-Versioned behaviour for template-core repos: the `dk` CLI.
+The `dk` CLI provides versioned behaviour for template-core projects.
 
-Repos generated from [template-core](https://github.com/Richard-Lynch/template-core) copy only their
+The [Ansible and runner checks](ansible-tools/README.md) ship at the same Git tag
+in a separate package. Installing `dk` alone does not install Ansible tooling.
+
+Repos generated from [template-core](https://github.com/code-is-magic/template-core) copy only their
 host bootstrap (`tools/dev.py`, the make bridge). Everything else they _do_ (list targets, check
 GitHub settings, validate their self-describing docs, keep module dependencies honest, scaffold
 modules, add and remove stacks, smoke-test images, classify and tag releases) is `dk`, pinned by commit SHA, so every repo runs
@@ -247,7 +250,7 @@ The read-only `--rulesets-only` and `--contexts` checks do not query it.
 
 ## Release
 
-Each PR that changes `python/src/**` or `python/pyproject.toml`'s `[project]` adds a fragment to
+Each PR changing a package's shipped source or project metadata adds a fragment to
 `python/changelog.d/` ([Changelog fragments](#changelog-fragments)). To release, `make release-pr`
 (template-core's host target, `dk release pr` underneath) opens the PR that bumps
 `[project].version` and writes the `python/CHANGELOG.md` section from them; merge it, then tag the
