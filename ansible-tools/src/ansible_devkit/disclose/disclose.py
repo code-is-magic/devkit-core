@@ -75,6 +75,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_GITLEAKS_CONFIG = HERE / "gitleaks-base.toml"
 SCANNERS = ("gitleaks", "trufflehog")
@@ -353,6 +355,8 @@ def load_known_secrets(cache: Path, declared: Path | None) -> dict[str, str]:
         doc = json.loads(cache.read_text())
     except (OSError, ValueError) as e:
         raise GateError(f"cannot read secrets cache {cache}: {type(e).__name__}") from None
+    if not isinstance(doc, dict):
+        raise GateError("credential cache must be a mapping")
     vals: dict[str, str] = {}
     for key, v in doc.items():
         if isinstance(v, str) and len(v) >= KNOWN_SECRET_MIN_LEN:
@@ -370,22 +374,18 @@ def load_known_secrets(cache: Path, declared: Path | None) -> dict[str, str]:
 
 
 def _read_declared(path: Path) -> dict[str, str]:
-    """A single mapping of name -> value (PyYAML if present, else a flat parse)."""
-    text = path.read_text()
+    """Read a flat mapping, optionally nested once. Parser errors contain private input."""
     try:
-        import yaml
-
-        doc = yaml.safe_load(text) or {}
-        if isinstance(doc, dict) and len(doc) == 1 and isinstance(next(iter(doc.values())), dict):
-            doc = next(iter(doc.values()))
-        return {str(k): str(v) for k, v in (doc or {}).items() if isinstance(v, (str, int))}
-    except ImportError:
-        out = {}
-        for line in text.splitlines():
-            m = re.match(r"^\s+([A-Za-z0-9_.-]+):\s*['\"]?([^'\"#\s]+)['\"]?\s*$", line)
-            if m:
-                out[m.group(1)] = m.group(2)
-        return out
+        doc = yaml.safe_load(path.read_text())
+    except (OSError, UnicodeError, yaml.YAMLError):
+        raise GateError("cannot read declared secrets as YAML") from None
+    if isinstance(doc, dict) and len(doc) == 1 and isinstance(next(iter(doc.values())), dict):
+        doc = next(iter(doc.values()))
+    if not isinstance(doc, dict) or not all(
+        isinstance(k, str) and isinstance(v, (str, int)) for k, v in doc.items()
+    ):
+        raise GateError("declared secrets must map names to scalar values")
+    return {k: str(v) for k, v in doc.items()}
 
 
 # ------------------------------------------------------------------------------------------------

@@ -40,3 +40,5 @@ python_files = ["test_*.py"]
 
 [tool.uv]
 exclude-newer = "7 days"
+# A non-editable test install must rebuild when the package changes between local runs.
+cache-keys = [{file = "pyproject.toml"}, {file = "src/**/*"}, {file = "README.md"}, {file = "LICENSE"}]

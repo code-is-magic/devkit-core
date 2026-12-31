@@ -57,8 +57,8 @@ def scan(root: Path) -> tuple[list[str], int]:
             continue
         try:
             doc = yaml.load(path.read_text(encoding="utf-8"), Loader=InventoryLoader)
-        except (yaml.YAMLError, UnicodeError) as exc:
-            findings.append(f"{path.relative_to(root)}: [INVSTRICT-01] cannot evaluate YAML: {exc}")
+        except (yaml.YAMLError, UnicodeError):
+            findings.append(f"{path.relative_to(root)}: [INVSTRICT-01] cannot evaluate YAML")
             continue
         if isinstance(doc, OpaqueValue) or (
             isinstance(doc, dict)

@@ -276,7 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         files = _files(args.targets or [ROOT / ".github" / "workflows"])
         findings = scan(files)
         entries, reasons = _baseline(not args.no_baseline)
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
+    except (yaml.YAMLError, UnicodeError):
+        print(f"{TOOL}: invalid workflow YAML", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"{TOOL}: {error}", file=sys.stderr)
         return 2
     fresh = sorted(set(findings).difference(entries))

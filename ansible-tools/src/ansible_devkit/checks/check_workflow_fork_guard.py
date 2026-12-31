@@ -295,8 +295,8 @@ def triggers(doc: dict) -> set[str]:
 def load(path: Path) -> dict:
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise ValueError(f"{path}: does not parse: {exc}") from exc
+    except yaml.YAMLError:
+        raise ValueError(f"{path}: does not parse as YAML") from None
     return doc if isinstance(doc, dict) else {}
 
 

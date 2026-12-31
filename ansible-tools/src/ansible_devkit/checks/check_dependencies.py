@@ -297,14 +297,14 @@ def judge_args(args: list[str], gen: set[str], form: str) -> list[tuple[str, str
             if base(val) not in gen or re.search(r"[$`{]", val):
                 bad.append(
                     (
-                        base(val) or "?",
-                        f"`{opt} {val}` is not a requirements file devkit.toml declares ([dependencies] requirement_files)",
+                        "requirements-file",
+                        f"`{opt}` does not reference a requirements file devkit.toml declares ([dependencies] requirement_files)",
                     )
                 )
             continue
         if opt in OPT_EDITABLE:
             if val not in (".", "./"):
-                bad.append((val or "?", f"`{opt} {val}`: only the project itself (`-e .`)"))
+                bad.append(("editable-source", f"`{opt}`: only the project itself (`-e .`)"))
             continue
         if opt in OPT_INDEX:
             bad.append((opt, f"`{opt}` overrides where packages come from"))
@@ -314,21 +314,21 @@ def judge_args(args: list[str], gen: set[str], form: str) -> list[tuple[str, str
         if form == "pip" and a in (".", "./"):
             continue
         if re.search(r"[$`]|\{\{|\}\}", a):
-            bad.append((a, f"install argument `{a}` cannot be resolved statically"))
+            bad.append(("unresolved", "install argument cannot be resolved statically"))
             continue
         if "git+" in a or "://" in a or a.endswith(ARCHIVE) or "/" in a:
-            bad.append((a, f"`{a}` installs from a URL, VCS or path, outside the lock"))
+            bad.append(("external-source", "install from a URL, VCS or path outside the lock"))
             continue
         name = re.split(r"[<>=!~\[;@ ]", a, maxsplit=1)[0]
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-            bad.append((a, f"install argument `{a}` is not a recognisable requirement"))
+            bad.append(("invalid-requirement", "install argument is not a recognisable requirement"))
             continue
         if form == "pip" and norm_pkg(name) == "pip":
             continue  # upgrading the installer is not a dependency
         bad.append(
             (
                 norm_pkg(name),
-                f"ad-hoc install of `{a}`: pin it in a requirements file devkit.toml declares, or drop it",
+                f"ad-hoc install of `{name}`: pin it in a requirements file devkit.toml declares, or drop it",
             )
         )
     return bad
@@ -405,8 +405,8 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
         return []
     try:
         docs = list(yaml.safe_load_all(text))
-    except yaml.YAMLError as e:
-        return [Finding("DEP-02", f, "unparsable", 0, f"file uses pip but does not parse: {e}")]
+    except yaml.YAMLError:
+        return [Finding("DEP-02", f, "unparsable", 0, "file uses pip but does not parse: invalid YAML")]
     out: list[Finding] = []
     for task in _walk_tasks(docs):
         key = next((k for k in PIP_MODULES if k in task), None)
@@ -431,7 +431,7 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
                     f,
                     "unknown-shape",
                     line,
-                    f"{key} task of a shape this check cannot read: {mod!r:.60}",
+                    f"{key} task of a shape this check cannot read",
                 )
             )
             continue
@@ -448,9 +448,9 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
                     Finding(
                         "DEP-02",
                         f,
-                        base(req),
+                        "requirements-file",
                         line,
-                        f"pip module requirements `{req}` is not a requirements file "
+                        "pip module requirements is not a requirements file "
                         "devkit.toml declares (or cannot be resolved)",
                     )
                 )
@@ -483,9 +483,9 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
                     Finding(
                         "DEP-02",
                         f,
-                        n.strip(),
+                        "unresolved",
                         line,
-                        f"pip module name `{n}` cannot be resolved statically",
+                        "pip module name cannot be resolved statically",
                     )
                 )
                 continue
@@ -502,15 +502,8 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
             if re.fullmatch(r"[A-Za-z0-9._\[\],-]+==[A-Za-z0-9._+-]+", n):
                 continue
             name = re.split(r"[<>=!~\[;@ ]", n, maxsplit=1)[0]
-            out.append(
-                Finding(
-                    "DEP-02",
-                    f,
-                    norm_pkg(name),
-                    line,
-                    f"pip module installs `{n}` without an exact `==` pin",
-                )
-            )
+            label = norm_pkg(name) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) and "/" not in n else "external-source"
+            out.append(Finding("DEP-02", f, label, line, f"pip module dependency `{label}` is not pinned"))
     return out
 
 
@@ -661,8 +654,8 @@ def dep04(root: Path, files: list[str]) -> list[Finding]:
         text = read(root, f)
         try:
             docs = list(yaml.safe_load_all(text))
-        except yaml.YAMLError as e:
-            out.append(Finding("DEP-04", f, "unparsable", 0, f"workflow does not parse: {e}"))
+        except yaml.YAMLError:
+            out.append(Finding("DEP-04", f, "unparsable", 0, "workflow does not parse: invalid YAML"))
             continue
         for doc in docs:
             for ref, job_level in _uses_refs(doc):
@@ -715,8 +708,8 @@ def declared(root: Path) -> tuple[str | None, dict[str, str], list[Finding]]:
     if g.is_file():
         try:
             data = yaml.safe_load(g.read_text()) or {}
-        except yaml.YAMLError as e:
-            return None, {}, [Finding("DEP-05", "galaxy.yml", "unparsable", 0, f"galaxy.yml: {e}")]
+        except yaml.YAMLError:
+            return None, {}, [Finding("DEP-05", "galaxy.yml", "unparsable", 0, "galaxy.yml: invalid YAML")]
         if not isinstance(data, dict):
             return None, {}, [Finding("DEP-05", "galaxy.yml", "unparsable", 0, "not a mapping")]
         me = f"{data.get('namespace')}.{data.get('name')}"
@@ -736,8 +729,8 @@ def declared(root: Path) -> tuple[str | None, dict[str, str], list[Finding]]:
     if r.is_file():
         try:
             data = yaml.safe_load(r.read_text()) or {}
-        except yaml.YAMLError as e:
-            return None, {}, [Finding("DEP-05", "requirements.yml", "unparsable", 0, str(e))]
+        except yaml.YAMLError:
+            return None, {}, [Finding("DEP-05", "requirements.yml", "unparsable", 0, "requirements.yml: invalid YAML")]
         out = {}
         for item in (data.get("collections") or []) if isinstance(data, dict) else []:
             n = item.get("name") if isinstance(item, dict) else item
@@ -809,8 +802,8 @@ def dep05(root: Path, files: list[str]) -> list[Finding]:
             where = f"roles/{m.group(1)}"
             try:
                 used = collections_used(yaml.safe_load(read(root, f)))
-            except yaml.YAMLError as e:
-                out.append(Finding("DEP-05", f, "unparsable", 0, f"task file does not parse: {e}"))
+            except yaml.YAMLError:
+                out.append(Finding("DEP-05", f, "unparsable", 0, "task file does not parse: invalid YAML"))
                 continue
         elif f.startswith("plugins/") and f.endswith(".py"):
             where = f
@@ -836,12 +829,19 @@ def scan(root: Path, gen: set[str]) -> list[Finding]:
 
 
 # ---- baseline ----------------------------------------------------------------------------------
+def _baseline_key(key: str) -> str:
+    # Accept both spellings of the v0.8.0 parse-error identifier, including stored reasons.
+    return re.sub(r"\|unparse?able\Z", "|unparsable", key)
+
+
 def load_baseline(p: Path) -> tuple[dict[str, int], dict[str, str]]:
     if not p.is_file():
         return {}, {}
     data = json.loads(p.read_text())
-    entries = {k: int(v) for k, v in (data.get("entries") or {}).items()}
-    reasons = {k: str(v) for k, v in (data.get("reasons") or {}).items()}
+    entries = {_baseline_key(k): int(v) for k, v in (data.get("entries") or {}).items()}
+    reasons = {_baseline_key(k): str(v) for k, v in (data.get("reasons") or {}).items()}
+    if len(entries) != len(data.get("entries") or {}) or len(reasons) != len(data.get("reasons") or {}):
+        raise Unresolvable("duplicate entry in dependency baseline after key normalisation")
     return entries, reasons
 
 
@@ -871,7 +871,7 @@ def main(argv: list[str]) -> int:
     if update:
         args.remove("--update-baseline")
     if args:
-        print(f"check_dependencies: unknown argument(s): {' '.join(args)}", file=sys.stderr)
+        print("check_dependencies: unknown argument(s)", file=sys.stderr)
         return 2
     try:
         cfg = _devkit_config.load()
