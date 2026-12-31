@@ -54,6 +54,7 @@ Exit codes: 0 clean against the baseline, 1 a new finding or a stale entry, 2 co
 from __future__ import annotations
 
 import logging
+import hashlib
 import json
 import re
 import shlex
@@ -277,6 +278,16 @@ def install_args(toks: list[str], i: int) -> tuple[str, list[str]] | None:
     return None
 
 
+def source_id(kind: str, value: str) -> str:
+    """Track the exact argument without retaining private paths or URL components."""
+    return f"{kind}:{hashlib.sha256(value.encode()).hexdigest()}"
+
+
+def baseline_label(key: str) -> str:
+    """Older files can contain raw install arguments. Identify the row without echoing it."""
+    return source_id("entry", key)
+
+
 def judge_args(args: list[str], gen: set[str], form: str) -> list[tuple[str, str]]:
     """(name, why) per offending argument. form 'tool' = every positional is a package."""
     bad: list[tuple[str, str]] = []
@@ -297,31 +308,31 @@ def judge_args(args: list[str], gen: set[str], form: str) -> list[tuple[str, str
             if base(val) not in gen or re.search(r"[$`{]", val):
                 bad.append(
                     (
-                        "requirements-file",
+                        source_id("requirements-file", val),
                         f"`{opt}` does not reference a requirements file devkit.toml declares ([dependencies] requirement_files)",
                     )
                 )
             continue
         if opt in OPT_EDITABLE:
             if val not in (".", "./"):
-                bad.append(("editable-source", f"`{opt}`: only the project itself (`-e .`)"))
+                bad.append((source_id("editable-source", val), f"`{opt}`: only the project itself (`-e .`)"))
             continue
         if opt in OPT_INDEX:
-            bad.append((opt, f"`{opt}` overrides where packages come from"))
+            bad.append((source_id(opt, val), f"`{opt}` overrides where packages come from"))
             continue
         if takes or a.startswith("-"):
             continue
         if form == "pip" and a in (".", "./"):
             continue
         if re.search(r"[$`]|\{\{|\}\}", a):
-            bad.append(("unresolved", "install argument cannot be resolved statically"))
+            bad.append((source_id("unresolved", a), "install argument cannot be resolved statically"))
             continue
         if "git+" in a or "://" in a or a.endswith(ARCHIVE) or "/" in a:
-            bad.append(("external-source", "install from a URL, VCS or path outside the lock"))
+            bad.append((source_id("external-source", a), "install from a URL, VCS or path outside the lock"))
             continue
         name = re.split(r"[<>=!~\[;@ ]", a, maxsplit=1)[0]
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-            bad.append(("invalid-requirement", "install argument is not a recognisable requirement"))
+            bad.append((source_id("invalid-requirement", a), "install argument is not a recognisable requirement"))
             continue
         if form == "pip" and norm_pkg(name) == "pip":
             continue  # upgrading the installer is not a dependency
@@ -448,7 +459,7 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
                     Finding(
                         "DEP-02",
                         f,
-                        "requirements-file",
+                        source_id("requirements-file", req),
                         line,
                         "pip module requirements is not a requirements file "
                         "devkit.toml declares (or cannot be resolved)",
@@ -483,7 +494,7 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
                     Finding(
                         "DEP-02",
                         f,
-                        "unresolved",
+                        source_id("unresolved", n),
                         line,
                         "pip module name cannot be resolved statically",
                     )
@@ -502,7 +513,12 @@ def dep02_module(f: str, text: str, gen: set[str]) -> list[Finding]:
             if re.fullmatch(r"[A-Za-z0-9._\[\],-]+==[A-Za-z0-9._+-]+", n):
                 continue
             name = re.split(r"[<>=!~\[;@ ]", n, maxsplit=1)[0]
-            label = norm_pkg(name) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) and "/" not in n else "external-source"
+            label = (
+                norm_pkg(name)
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name)
+                and not any(char in n for char in "/@:")
+                else source_id("external-source", n)
+            )
             out.append(Finding("DEP-02", f, label, line, f"pip module dependency `{label}` is not pinned"))
     return out
 
@@ -896,7 +912,7 @@ def main(argv: list[str]) -> int:
     if missing:
         for k in missing:
             print(
-                f"check_dependencies: baseline entry {k} has no reason (at least three words)",
+                f"check_dependencies: baseline {baseline_label(k)} has no reason (at least three words)",
                 file=sys.stderr,
             )
         print(
@@ -919,7 +935,7 @@ def main(argv: list[str]) -> int:
         print(f"{f.rule} {loc}: {f.msg}")
     for k, want, have in stale:
         print(
-            f"STALE baseline entry {k} (baselined {want}, found {have}): fixed, so remove it "
+            f"STALE baseline entry {baseline_label(k)} (baselined {want}, found {have}): fixed, so remove it "
             "(`devkit check dependencies --update-baseline`)"
         )
     tolerated = sum(min(baseline.get(k, 0), c) for k, c in counts.items())

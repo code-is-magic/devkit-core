@@ -83,3 +83,37 @@ def test_existing_parse_finding_and_reason_remain_paired(consumer: Path) -> None
     }))
     result = invoke(consumer, "check", "dependencies")
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+@pytest.mark.parametrize("reason,status", [("reviewed by project owner", 1), ("UNREVIEWED", 2)])
+def test_legacy_keys_are_never_printed(consumer: Path, reason: str, status: int) -> None:
+    marker = secrets.token_hex(18)
+    old = f"DEP-02|Makefile|https://example.invalid/file?private={marker}"
+    (consumer / "deps-baseline.json").write_text(json.dumps({
+        "entries": {old: 1}, "reasons": {old: reason},
+    }))
+    result = invoke(consumer, "check", "dependencies")
+    assert result.returncode == status
+    assert marker not in result.stdout + result.stderr
+
+
+def test_switching_an_install_source_invalidates_the_prior_review(consumer: Path) -> None:
+    workflow = consumer / ".github/workflows/build.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - run: pip install ./one\n"
+    )
+    subprocess.run(["git", "add", "."], cwd=consumer, check=True)
+    result = invoke(consumer, "check", "dependencies", "--update-baseline")
+    assert result.returncode == 0
+    path = consumer / "deps-baseline.json"
+    baseline = json.loads(path.read_text())
+    (key,) = baseline["entries"]
+    baseline["reasons"] = {key: "approved fixture source one"}
+    path.write_text(json.dumps(baseline))
+    assert invoke(consumer, "check", "dependencies").returncode == 0
+    workflow.write_text(workflow.read_text().replace("./one", "./two"))
+    changed = invoke(consumer, "check", "dependencies")
+    assert changed.returncode == 1
+    assert "1 new finding(s), 1 stale baseline" in changed.stdout
