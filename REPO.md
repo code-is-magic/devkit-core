@@ -22,6 +22,7 @@ PURPOSE.md, then a module's MODULE.md (AGENTS.md says more). The index below is 
 
 **Directories**
 
+- [`ansible-tools/`](ansible-tools/PURPOSE.md): Standalone Python package for the runner, Ansible and disclosure checks used by template-core.
 - [`data/`](data/PURPOSE.md): Local datasets, exports and large fixtures for this checkout.
 - [`docs/`](docs/PURPOSE.md): This project's documentation, committed and reviewed like code.
 - [`logs/`](logs/PURPOSE.md): Agent session output, run logs and scratch files for this checkout.

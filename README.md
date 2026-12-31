@@ -1,8 +1,11 @@
 # devkit-core
 
-Versioned behaviour for template-core repos: the `dk` CLI.
+The `dk` CLI provides versioned behaviour for template-core projects.
 
-Repos generated from [template-core](https://github.com/Richard-Lynch/template-core) copy only their
+The [Ansible and runner checks](ansible-tools/README.md) ship at the same Git tag
+in a separate package. Installing `dk` alone does not install Ansible tooling.
+
+Repos generated from [template-core](https://github.com/code-is-magic/template-core) copy only their
 host bootstrap (`tools/dev.py`, the make bridge). Everything else they _do_ (list targets, check
 GitHub settings, validate their self-describing docs, keep module dependencies honest, scaffold
 modules, add and remove stacks, smoke-test images, classify and tag releases) is `dk`, pinned by commit SHA, so every repo runs

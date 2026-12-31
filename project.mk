@@ -23,3 +23,17 @@ ifeq ($(IN_DEVCONTAINER),1)
 # seed: ## load example data
 # 	uv --directory python run python -m mypackage.seed
 endif
+
+ifeq ($(IN_DEVCONTAINER),1)
+# Keep the checkers out of the shared dk environment. Use a per-container tools venv.
+ANSIBLE_TOOLS_UV := UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/tmp/devkit-ansible-tools uv --directory ansible-tools
+.PHONY: ansible-tools-lock ansible-tools-test
+ansible-tools-lock: ## refresh the Ansible tools lock after changing dependencies
+	$(ANSIBLE_TOOLS_UV) lock
+
+ansible-tools-test: ## test the isolated Ansible and runner checks (ARGS selects tests)
+	$(ANSIBLE_TOOLS_UV) run --locked --no-editable python -m pytest -n 2 $(ARGS)
+
+python-check: ansible-tools-test
+test: ansible-tools-test
+endif
