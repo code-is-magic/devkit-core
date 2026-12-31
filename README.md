@@ -250,7 +250,7 @@ The read-only `--rulesets-only` and `--contexts` checks do not query it.
 
 ## Release
 
-Each PR that changes `python/src/**` or `python/pyproject.toml`'s `[project]` adds a fragment to
+Each PR changing a package's shipped source or project metadata adds a fragment to
 `python/changelog.d/` ([Changelog fragments](#changelog-fragments)). To release, `make release-pr`
 (template-core's host target, `dk release pr` underneath) opens the PR that bumps
 `[project].version` and writes the `python/CHANGELOG.md` section from them; merge it, then tag the

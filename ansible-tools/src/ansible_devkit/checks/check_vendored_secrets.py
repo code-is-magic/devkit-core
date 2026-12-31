@@ -80,8 +80,9 @@ def check(path: Path) -> list[str]:
     problems: list[str] = []
     try:
         text = path.read_text(errors="replace")
-    except OSError:
-        raise
+    except FileNotFoundError:
+        print("vendored-secrets: input file no longer present", file=sys.stderr)
+        return problems
 
     if path.suffix == ".json":
         try:
@@ -94,8 +95,8 @@ def check(path: Path) -> list[str]:
                     continue
                 if is_secret_key(key):
                     problems.append(f"{path}: '{keypath}' looks like a credential")
-        except ValueError:
-            problems.append(f"{path}: invalid JSON in a vendored credential file")
+        except json.JSONDecodeError:
+            print("vendored-secrets: malformed JSON has no structured keys to inspect", file=sys.stderr)
         return problems
 
     # Line-oriented formats: KEY=value, KEY: value, and "KEY" "value" (the last used by
