@@ -49,6 +49,9 @@ ARGUMENT = {"test-on": "PYTHON"}
 # A workflow's job ids and names, read line by line (dk is stdlib-only: no YAML parser).
 JOB_ID = re.compile(r"""["']?([\w-]+)["']?:\s*(?:#.*)?""")
 JOB_NAME = re.compile(r"""name:\s*["']?(.+?)["']?\s*(?:#.*)?""")
+# How gh ends the line for an answer from GitHub: `gh: Not Found (HTTP 404)`.
+HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
+NOT_FOUND, FORBIDDEN = 404, 403
 
 type Object = dict[str, object]
 
@@ -80,7 +83,14 @@ LABEL_FIELDS = ("color", "description")
 
 
 class RepoError(DkError):
-    """A gh call failed, or GitHub answered with an unexpected shape."""
+    """A gh call failed, or GitHub answered with an unexpected shape.
+
+    ``status`` is GitHub's HTTP status; None when it gave none (a network failure, no login).
+    """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class GitHub:
@@ -106,7 +116,8 @@ class GitHub:
             )
         if result.returncode != 0:
             msg = f"gh api {method} {path}: {result.stderr.strip() or result.stdout.strip()}"
-            raise RepoError(msg)
+            status = HTTP_STATUS.search(result.stderr)
+            raise RepoError(msg, int(status[1]) if status else None)
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def name(self) -> str:
@@ -309,10 +320,30 @@ class Repo:
             raise RepoError(msg)
         return loaded
 
-    def exists(self, path: str) -> bool:
+    def read(self, path: str, permission: str) -> object:
+        """GET ``path``, which a token needs ``permission`` (`actions: read`) to see.
+
+        Raises:
+            RepoError: the read failed; on a 403 the message names the permission.
+        """
         try:
-            self.gh("GET", path)
-        except RepoError:
+            return self.gh("GET", path)
+        except RepoError as error:
+            needs = f" (requires `{permission}`)" if error.status == FORBIDDEN else ""
+            msg = f"cannot read {path}{needs}: {error}"
+            raise RepoError(msg, error.status) from error
+
+    def exists(self, path: str, permission: str) -> bool:
+        """Whether GitHub has ``path``: only a 404 says it has not.
+
+        Raises:
+            RepoError: the read failed any other way, so nobody knows.
+        """
+        try:
+            self.read(path, permission)
+        except RepoError as error:
+            if error.status != NOT_FOUND:
+                raise
             return False
         return True
 
@@ -333,7 +364,7 @@ class Repo:
 
     def branch_policies(self, name: str, env: str) -> list[str]:
         path = f"repos/{name}/environments/{env}/deployment-branch-policies"
-        found = as_object(self.gh("GET", path))
+        found = as_object(self.read(path, "actions: read"))
         return sorted(str(p["name"]) for p in as_objects(found.get("branch_policies", [])))
 
     def ruleset_differences(self, name: str, fields: Collection[str] = RULESET_FIELDS) -> list[str]:
@@ -387,7 +418,7 @@ class Repo:
     def environment_differences(self, name: str, want: dict[str, Environment]) -> list[str]:
         found: list[str] = []
         for env, spec in want.items():
-            if not self.exists(f"repos/{name}/environments/{env}"):
+            if not self.exists(f"repos/{name}/environments/{env}", "actions: read"):
                 found.append(f"environment {env}: missing")
                 continue
             if (branches := self.branch_policies(name, env)) != sorted(spec["branches"]):
@@ -397,11 +428,11 @@ class Repo:
     def pages_differences(self, name: str, want: Pages | None) -> list[str]:
         if want is None:
             return []
-        if not self.exists(f"repos/{name}/pages"):
+        if not self.exists(f"repos/{name}/pages", "pages: read"):
             return [
                 "pages: not enabled (`make repo-apply` after the first docs deploy makes gh-pages)"
             ]
-        source = as_object(self.gh("GET", f"repos/{name}/pages")).get("source")
+        source = as_object(self.read(f"repos/{name}/pages", "pages: read")).get("source")
         return [] if source == want else [f"pages: want {want}, live {source}"]
 
     def live_labels(self, name: str) -> dict[str, Object]:
@@ -499,9 +530,11 @@ class Repo:
 
     def apply_pages(self, name: str, want: Pages | None) -> None:
         """Serve Pages from the docs branch once it exists (the first docs deploy creates it)."""
-        if want is None or not self.exists(f"repos/{name}/branches/{want['branch']}"):
+        if want is None:
             return
-        method = "PUT" if self.exists(f"repos/{name}/pages") else "POST"
+        if not self.exists(f"repos/{name}/branches/{want['branch']}", "contents: read"):
+            return
+        method = "PUT" if self.exists(f"repos/{name}/pages", "pages: read") else "POST"
         self.gh(method, f"repos/{name}/pages", {"source": want})
 
     def apply_labels(self, name: str, want: list[Label]) -> None:

@@ -45,7 +45,7 @@ SETTINGS = {
 
 
 class FakeGitHub(GitHub):
-    """GETs answer from the table (else 404); writes are recorded."""
+    """GETs answer from the table (a RepoError there is raised; else 404); writes are recorded."""
 
     def __init__(self, root: Path, table: Api) -> None:
         super().__init__(root)
@@ -57,9 +57,12 @@ class FakeGitHub(GitHub):
             self.writes.append((method, path))
             return None
         if (method, path) not in self.table:
-            msg = f"404 {path}"
-            raise RepoError(msg)
-        return json.loads(json.dumps(self.table[method, path]))
+            msg = f"gh api {method} {path}: gh: Not Found (HTTP 404)"
+            raise RepoError(msg, 404)
+        answer = self.table[method, path]
+        if isinstance(answer, RepoError):
+            raise answer
+        return json.loads(json.dumps(answer))
 
     def name(self) -> str:
         return "o/r"
@@ -190,6 +193,40 @@ def test_missing_environment_and_pages(declared: Path) -> None:
     found = Repo(declared, FakeGitHub(declared, table)).differences("o/r")
     assert "environment pypi: missing" in found
     assert any(line.startswith("pages: not enabled") for line in found)
+
+
+FORBIDDEN = RepoError("gh: Resource not accessible by integration (HTTP 403)", 403)
+OFFLINE = RepoError("error connecting to api.github.com")
+ENVIRONMENT = "repos/o/r/environments/pypi"
+PAGES = "repos/o/r/pages"
+PAGES_BRANCH = "repos/o/r/branches/gh-pages"
+
+
+@pytest.mark.parametrize(
+    ("action", "path", "permission"),
+    [
+        ("check", ENVIRONMENT, "actions: read"),
+        ("check", f"{ENVIRONMENT}/deployment-branch-policies", "actions: read"),
+        ("apply", f"{ENVIRONMENT}/deployment-branch-policies", "actions: read"),
+        ("check", PAGES, "pages: read"),
+        ("apply", PAGES, "pages: read"),
+        ("apply", PAGES_BRANCH, "contents: read"),
+    ],
+)
+def test_an_unreadable_setting_is_an_error_not_missing(
+    declared: Path, action: str, path: str, permission: str
+) -> None:
+    table = matching_api(declared)
+    github = FakeGitHub(declared, table)
+    table["GET", path] = FORBIDDEN
+    with pytest.raises(RepoError) as refused:
+        repo.main(declared, action, github)
+    assert str(refused.value) == f"cannot read {path} (requires `{permission}`): {FORBIDDEN}"
+    table["GET", path] = OFFLINE
+    with pytest.raises(RepoError) as offline:
+        repo.main(declared, action, github)
+    assert str(offline.value) == f"cannot read {path}: {OFFLINE}"
+    assert ("POST", PAGES) not in github.writes
 
 
 def test_environments_and_pages_are_optional(declared: Path, put: Writer) -> None:
@@ -392,6 +429,23 @@ def test_gh_failure_is_one_line(repo: Path, monkeypatch: pytest.MonkeyPatch) -> 
     gh_stub(monkeypatch, 1, "", "HTTP 403: Resource not accessible\n")
     with pytest.raises(RepoError, match=r"gh api GET x: HTTP 403: Resource not accessible$"):
         GitHub(repo).call("GET", "x")
+
+
+@pytest.mark.parametrize(
+    ("stderr", "status"),
+    [
+        ("gh: Not Found (HTTP 404)\n", 404),
+        ("gh: Resource not accessible by integration (HTTP 403)\n", 403),
+        ("error connecting to api.github.com\n", None),
+    ],
+)
+def test_gh_failure_carries_the_http_status(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, stderr: str, status: int | None
+) -> None:
+    gh_stub(monkeypatch, 1, "", stderr)
+    with pytest.raises(RepoError) as failed:
+        GitHub(repo).call("GET", "x")
+    assert failed.value.status == status
 
 
 def test_repo_name_from_gh(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
